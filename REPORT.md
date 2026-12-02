@@ -12,24 +12,24 @@
 | Runtime         | .NET 11.0.0 (11.0.0, 11.0.26.53018) |
 | BenchmarkDotNet | 0.16.0-preview.2                    |
 
-> [!IMPORTANT]
-> **Memory Note:** BenchmarkDotNet's `Managed Allocated` column tracks **GC-managed heap allocations only**.
-> `NativeMemory.Alloc` / `NativeMemory.Realloc` allocate off-heap in the C runtime / OS allocator, so they show `0 B` in `Managed Allocated` even though they still allocate and free real OS memory. Use `--stress --pause` with **JetBrains dotMemory** (Unmanaged memory tracking enabled) to inspect both heaps side-by-side.
+> [!NOTE]
+> BenchmarkDotNet's `Managed Allocated` column only tracks GC heap allocations (`NativeMemory` allocates off-heap and shows `0 B`). See the Rider profiler captures below for full process memory (managed + unmanaged).
 
-## Quick Decision Guide (Replacing `Block<T>`)
+## Profiler Captures (Rider dotMemory / dotTrace)
 
-```mermaid
-flowchart TD
-    Start["Need a byte buffer in .NET"] --> Q1{"Does it outlive the current method?"}
-    Q1 -- "No (temporary scratch)" --> Q2{"Max size <= 256 B - 1 KB?"}
-    Q2 -- "Yes" --> Stack["stackalloc byte[N] + Span\n0 GC, 0 malloc, deterministic"]
-    Q2 -- "No (KB to MB)" --> Pool["SpanOwner.Allocate or\nArrayPool / MemoryPool.Shared"]
-    Q1 -- "Yes (returned or cached)" --> Q3{"Long-lived / shared cache?"}
-    Q3 -- "Yes (e.g. MemoryFS dict)" --> Arr["byte[] / ReadOnlyMemory\nSafe sharing, no accidental Dispose"]
-    Q3 -- "No (short-lived owned return)" --> Q4{"Hot path or > 85 KB LOH?"}
-    Q4 -- "Yes" --> Owner["using MemoryOwner.Allocate\nIMemoryOwner RAII + pooled, 0 unsafe"]
-    Q4 -- "No" --> Uninit["byte[] or GC.AllocateUninitializedArray"]
-```
+<!-- Drop Rider dotMemory / dotTrace screenshots here (separate --stress --mode native/naive/pooled runs) -->
+
+### Native (`--stress --mode native`)
+
+<!-- ![dotMemory native](docs/profiler/native.png) -->
+
+### Naive Managed (`--stress --mode naive`)
+
+<!-- ![dotMemory naive](docs/profiler/naive.png) -->
+
+### Pooled Managed (`--stress --mode pooled`)
+
+<!-- ![dotMemory pooled](docs/profiler/pooled.png) -->
 
 ## Scenario 1: Small Temporary Scratch Buffers (32 B / 256 B)
 

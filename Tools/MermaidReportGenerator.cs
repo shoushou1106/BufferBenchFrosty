@@ -238,25 +238,24 @@ public static class MermaidReportGenerator
             sb.AppendLine();
         }
 
-        sb.AppendLine("> [!IMPORTANT]");
-        sb.AppendLine("> **Honest Memory Note:** BenchmarkDotNet's `Managed Allocated` column tracks **GC-managed heap allocations only**.");
-        sb.AppendLine("> `NativeMemory.Alloc` / `NativeMemory.Realloc` allocate off-heap in the C runtime / OS allocator, so they show `0 B` in `Managed Allocated` even though they still allocate and free real OS memory. Use `--stress --pause` with **JetBrains dotMemory** (Unmanaged memory tracking enabled) to inspect both heaps side-by-side.");
+        sb.AppendLine("> [!NOTE]");
+        sb.AppendLine("> BenchmarkDotNet's `Managed Allocated` column only tracks GC heap allocations (`NativeMemory` allocates off-heap and shows `0 B`). See the Rider profiler captures below for full process memory (managed + unmanaged).");
         sb.AppendLine();
-
-        sb.AppendLine("## Quick Decision Guide (Replacing `Block<T>`)");
+        sb.AppendLine("## Profiler Captures (Rider dotMemory / dotTrace)");
         sb.AppendLine();
-        sb.AppendLine("```mermaid");
-        sb.AppendLine("flowchart TD");
-        sb.AppendLine("    Start[\"Need a byte buffer in .NET\"] --> Q1{\"Does it outlive the current method?\"}");
-        sb.AppendLine("    Q1 -- \"No (temporary scratch)\" --> Q2{\"Max size <= 256 B - 1 KB?\"}");
-        sb.AppendLine("    Q2 -- \"Yes\" --> Stack[\"stackalloc byte[N] + Span\\n0 GC, 0 malloc, deterministic\"]");
-        sb.AppendLine("    Q2 -- \"No (KB to MB)\" --> Pool[\"SpanOwner.Allocate or\\nArrayPool / MemoryPool.Shared\"]");
-        sb.AppendLine("    Q1 -- \"Yes (returned or cached)\" --> Q3{\"Long-lived / shared cache?\"}");
-        sb.AppendLine("    Q3 -- \"Yes (e.g. MemoryFS dict)\" --> Arr[\"byte[] / ReadOnlyMemory\\nSafe sharing, no accidental Dispose\"]");
-        sb.AppendLine("    Q3 -- \"No (short-lived owned return)\" --> Q4{\"Hot path or > 85 KB LOH?\"}");
-        sb.AppendLine("    Q4 -- \"Yes\" --> Owner[\"using MemoryOwner.Allocate\\nIMemoryOwner RAII + pooled, 0 unsafe\"]");
-        sb.AppendLine("    Q4 -- \"No\" --> Uninit[\"byte[] or GC.AllocateUninitializedArray\"]");
-        sb.AppendLine("```");
+        sb.AppendLine("<!-- Drop Rider dotMemory / dotTrace screenshots here (separate --stress --mode native/naive/pooled runs) -->");
+        sb.AppendLine();
+        sb.AppendLine("### Native (`--stress --mode native`)");
+        sb.AppendLine();
+        sb.AppendLine("<!-- ![dotMemory native](docs/profiler/native.png) -->");
+        sb.AppendLine();
+        sb.AppendLine("### Naive Managed (`--stress --mode naive`)");
+        sb.AppendLine();
+        sb.AppendLine("<!-- ![dotMemory naive](docs/profiler/naive.png) -->");
+        sb.AppendLine();
+        sb.AppendLine("### Pooled Managed (`--stress --mode pooled`)");
+        sb.AppendLine();
+        sb.AppendLine("<!-- ![dotMemory pooled](docs/profiler/pooled.png) -->");
         sb.AppendLine();
 
         List<string> orderedTypes = byClass.Keys
