@@ -13,23 +13,47 @@
 | BenchmarkDotNet | 0.16.0-preview.2                    |
 
 > [!NOTE]
-> BenchmarkDotNet's `Managed Allocated` column only tracks GC heap allocations (`NativeMemory` allocates off-heap and shows `0 B`). See the Rider profiler captures below for full process memory (managed + unmanaged).
+> BenchmarkDotNet's `Managed Allocated` column only tracks GC heap allocations (`NativeMemory` allocates off-heap and shows `0 B`). See the Rider dotMemory and dotTrace captures below for managed allocation breakdown and OS-level kernel/page-fault costs.
 
-## Profiler Captures (Rider dotMemory / dotTrace)
+## Stress Workload & Profiler Captures (50,000 Rounds)
 
-<!-- Drop Rider dotMemory / dotTrace screenshots here (separate --stress --mode native/naive/pooled runs) -->
+All three modes execute the same mixed workload (`8x 128 B + 2x 64 KB + 32 KB growing stream + 2 MB / 10 rounds`, single-threaded) on the Windows 11 9800X3D machine above and verify bit-identical checksums (`0x00000065`).
 
-### Native (`--stress --mode native`)
+### Unprofiled Timing & GC Telemetry (`dotnet run -c Release -- --stress --rounds 50000`)
 
-<!-- ![dotMemory native](docs/profiler/native.png) -->
+| Mode | Elapsed (ms) | Ratio vs Native | Managed Allocated | GC Gen0/1/2 | Live Managed Heap | OS Working Set |
+|------|-------------:|----------------:|------------------:|------------:|------------------:|---------------:|
+| `native` | 1,448.4 | **1.00x** (baseline) | 1.91 MB (off-heap hidden) | 0 / 0 / 0 | 4.35 MB | 34.42 MB |
+| `naive` | 1,078.5 | 0.74x | 20.51 GB | 1894 / 1665 / 1665 | 46.82 MB | 93.99 MB |
+| `pooled` | **639.7** | **0.44x (2.26x faster)** | **2.10 MB** (`0 B` `Byte[]`) | **0 / 0 / 0** | **6.67 MB** | 88.55 MB* |
 
-### Naive Managed (`--stress --mode naive`)
+> \* In `--mode all`, `pooled` runs immediately after `naive` inside the same process, so `OS Working Set` (`88.55 MB`) includes physical pages not yet trimmed from `naive` (`93.99 MB`). `Live Managed Heap` drops straight back to `6.67 MB` (+2.32 MB over `native`'s `4.35 MB` for the warmed `ArrayPool` buffers).
 
-<!-- ![dotMemory naive](docs/profiler/naive.png) -->
+### dotMemory — Managed Allocations (50,000 rounds)
 
-### Pooled Managed (`--stress --mode pooled`)
+Captured separately per mode (`--stress --mode native/naive/pooled --rounds 50000 --pause`, scoped to `StressRunner.Run*(...)`). For `naive`, `RunNaiveManaged` directly allocates `15.93 GB` of `Byte[]`, while the remaining `4.57 GB` of the `20.51 GB` total is allocated inside `MemoryStream.Write` / `ToArray`.
 
-<!-- ![dotMemory pooled](docs/profiler/pooled.png) -->
+| Native (`--mode native`) | Naive Managed (`--mode naive`) | Pooled Managed (`--mode pooled`) |
+| :---: | :---: | :---: |
+| ![dotMemory native](docs/profiler/dotmemory_round50000_native.png) | ![dotMemory naive](docs/profiler/dotmemory_round50000_naive.png) | ![dotMemory pooled](docs/profiler/dotmemory_round50000_pooled.png) |
+| `1.91 MB` wrappers (off-heap `NativeMemory` hidden) | `15.93 GB` `Byte[]` + `3.05 MB` `MemoryStream` | `2.10 MB` wrappers only · **`0 B` `Byte[]`** |
+
+### dotTrace Timeline — Flame Graph & Hotspots (50,000 rounds)
+
+> [!NOTE]
+> Under dotTrace Timeline, ETW tracing logs every GC event (`naive` triggers 1,665 Gen2 collections), which adds significant observer overhead (`KeExpandKernelStackAndCalloutInternal` / `EtwpTrace`) to `naive` (`2,794 ms` profiled vs `1,078.5 ms` unprofiled). `native` (`1,628 ms` vs `1,448.4 ms`) and `pooled` (`642 ms` vs `639.7 ms`) trigger zero GC collections and are minimally affected. Use the unprofiled table above for wall-clock timing and the flame graphs below to see where time goes (`KiPageFault` / `NtFreeVirtualMemory` vs `[GC Wait]` vs pure `memcpy`).
+
+#### Native (`--mode native`) — 1,628 ms profiled (1,448.4 ms unprofiled)
+
+![dotTrace native](docs/profiler/dottrace_round50000_native.png)
+
+#### Naive Managed (`--mode naive`) — 2,794 ms profiled (1,078.5 ms unprofiled)
+
+![dotTrace naive](docs/profiler/dottrace_round50000_naive.png)
+
+#### Pooled Managed (`--mode pooled`) — 642 ms profiled (639.7 ms unprofiled · 2.26x faster than Native)
+
+![dotTrace pooled](docs/profiler/dottrace_round50000_pooled.png)
 
 ## Scenario 1: Small Temporary Scratch Buffers (32 B / 256 B)
 
